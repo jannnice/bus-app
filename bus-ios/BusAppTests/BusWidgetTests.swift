@@ -62,6 +62,62 @@ final class BusWidgetTests: XCTestCase {
         XCTAssertTrue(snapshot.predictions(at: now.addingTimeInterval(300)).isEmpty)
     }
 
+    func testServiceFilterKeepsSlowerMatchesAndDoesNotCapSelectedServices() {
+        let response = BusArrivalResponse(stopCode: stop.stopCode, services: (1...7).map { index in
+            makeService("\(index)", arrivingIn: Double(index) * 60)
+        })
+        let snapshot = BusWidgetSnapshot(response: response, fetchedAt: now)
+
+        XCTAssertEqual(snapshot.serviceRows(at: now, selectedServices: []).prefix(4).map(\.serviceNo),
+                       ["1", "2", "3", "4"])
+        let selected = snapshot.serviceRows(at: now, selectedServices: ["2", "4", "5", "6", "7", "107M"])
+        XCTAssertEqual(selected.map(\.serviceNo), ["2", "4", "5", "6", "7", "107M"])
+        XCTAssertNil(selected.last?.estimatedArrival)
+        XCTAssertEqual(snapshot.serviceRows(at: now, selectedServices: ["6", "7"]).map(\.serviceNo), ["6", "7"])
+    }
+
+    func testServiceCatalogRemembersServicesFromBothProcessesWithoutPredictions() throws {
+        let suite = "widget-tests.catalog.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let data = BusWidgetData(defaults: defaults)
+        XCTAssertNil(data.knownServices(for: stop.stopCode))
+
+        let app = BusArrivalResponse(stopCode: stop.stopCode, services: [makeService("107M"), makeService("15")])
+        let widget = BusArrivalResponse(stopCode: stop.stopCode, services: [makeService("2", arrivingIn: 60)])
+        let empty = BusArrivalResponse(stopCode: stop.stopCode, services: [])
+        data.save(.init(response: app, fetchedAt: now), for: stop.stopCode, fromApp: true)
+        data.save(.init(response: widget, fetchedAt: now), for: stop.stopCode, fromApp: false)
+        data.save(.init(response: empty, fetchedAt: now.addingTimeInterval(60)), for: stop.stopCode, fromApp: true)
+
+        XCTAssertEqual(data.knownServices(for: stop.stopCode), ["2", "15", "107M"])
+        XCTAssertNil(data.knownServices(for: "01013"))
+    }
+
+    func testLegacySnapshotRemainsReadableWithoutServiceCatalog() throws {
+        struct LegacySnapshot: Encodable {
+            let fetchedAt: Date
+            let arrivals: [BusStopArrivalPreview]
+        }
+        let legacy = LegacySnapshot(fetchedAt: now, arrivals: [
+            BusStopArrivalPreview(serviceNo: "15", estimatedArrival: now.addingTimeInterval(60))
+        ])
+        let data = try JSONEncoder().encode(legacy)
+        let snapshot = try JSONDecoder().decode(BusWidgetSnapshot.self, from: data)
+
+        XCTAssertNil(snapshot.reportedServices)
+        XCTAssertEqual(snapshot.serviceRows(at: now, selectedServices: []).map(\.serviceNo), ["15"])
+    }
+
+    func testSavedServiceResolvesWithoutConsultingLiveArrivals() async throws {
+        let service = try XCTUnwrap(WidgetBusServiceEntity(stopCode: stop.stopCode, serviceNo: "107M"))
+        let otherStop = try XCTUnwrap(WidgetBusServiceEntity(stopCode: "01013", serviceNo: "107M"))
+        XCTAssertNotEqual(service.id, otherStop.id)
+
+        let entities = try await WidgetBusServiceQuery().entities(for: [service.id, "invalid:15"])
+        XCTAssertEqual(entities.map(\.id), [service.id])
+    }
+
     func testManualRefreshFailureKeepsCachedSnapshotAndTimelineSkipsDuplicateRequest() async throws {
         let suite = "widget-tests.refresh.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -85,6 +141,16 @@ final class BusWidgetTests: XCTestCase {
         XCTAssertEqual(calls, 1)
         XCTAssertEqual(data.snapshot(for: stop.stopCode), cached)
         XCTAssertEqual(data.attempt(for: stop.stopCode)?.failure, .offline)
+    }
+
+    private func makeService(_ number: String, arrivingIn seconds: TimeInterval? = nil) -> BusServiceArrival {
+        let arrivals = seconds.map { seconds in
+            [BusArrivalPrediction(originCode: stop.stopCode, destinationCode: stop.stopCode,
+                                  estimatedArrival: now.addingTimeInterval(seconds), monitored: true,
+                                  latitude: nil, longitude: nil, visitNumber: nil,
+                                  load: .unknown, wheelchairAccessible: false, type: .unknown)]
+        } ?? []
+        return BusServiceArrival(serviceNo: number, operator: "SBST", arrivals: arrivals)
     }
 }
 

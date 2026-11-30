@@ -95,7 +95,12 @@ account key.
 
 Save a stop in the app, then add **Favourite Stop Arrivals** from the Home
 Screen widget gallery. Long-press the widget and choose **Edit Widget** to
-select a favourite. Small shows up to two services and medium shows up to four.
+select a favourite. Under **Services**, select any number of services for that
+stop, or leave it empty to include all services. Small shows up to two and
+medium shows up to four of the earliest matching arrivals. A selected service
+without an estimate shows a dash if there is space. The picker remembers
+services the app or widget has seen at the stop, including those with no
+current estimate.
 Tap the arrow to request fresh estimates, or tap the widget body to open the
 stop's live arrivals in the app.
 

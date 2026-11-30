@@ -38,6 +38,30 @@ struct BusWidgetData {
             return
         }
         write(snapshot, key: key)
+
+        // The app and extension each write their own list so one cannot overwrite the other's discoveries.
+        if let reportedServices = snapshot.reportedServices {
+            let key = serviceCatalogKey(for: stopCode, fromApp: fromApp)
+            let previous = defaults.stringArray(forKey: key)
+            let known = Set(previous ?? []).union(reportedServices)
+            if previous == nil || known.count != previous?.count {
+                defaults.set(known.sorted(), forKey: key)
+            }
+        }
+    }
+
+    func knownServices(for stopCode: String) -> [String]? {
+        let app = defaults.stringArray(forKey: serviceCatalogKey(for: stopCode, fromApp: true))
+        let widget = defaults.stringArray(forKey: serviceCatalogKey(for: stopCode, fromApp: false))
+        guard app != nil || widget != nil else { return nil }
+        return Set(app ?? []).union(widget ?? []).sorted {
+            $0.localizedStandardCompare($1) == .orderedAscending
+        }
+    }
+
+    private func serviceCatalogKey(for stopCode: String, fromApp: Bool) -> String {
+        let prefix = fromApp ? "appWidgetServiceCatalog" : "widgetServiceCatalog"
+        return "\(prefix).v1.\(stopCode)"
     }
 
     func attempt(for stopCode: String) -> BusWidgetRefreshAttempt? {
@@ -65,10 +89,15 @@ struct BusWidgetSnapshot: Codable, Equatable, Sendable {
 
     let fetchedAt: Date
     let arrivals: [BusStopArrivalPreview]
+    // Older snapshots omit this field and remain readable during the upgrade.
+    let reportedServices: [String]?
 
     init(response: BusArrivalResponse, fetchedAt: Date) {
         self.fetchedAt = fetchedAt
-        arrivals = BusStopArrivalPreviewBuilder().previews(from: response.services, after: fetchedAt)
+        arrivals = BusStopArrivalPreviewBuilder().previews(
+            from: response.services, limit: response.services.count, after: fetchedAt
+        )
+        reportedServices = response.services.map(\.serviceNo)
     }
 
     func predictions(at date: Date) -> [BusStopArrivalPreview] {
@@ -79,6 +108,35 @@ struct BusWidgetSnapshot: Codable, Equatable, Sendable {
     func isExpired(at date: Date) -> Bool {
         date >= fetchedAt.addingTimeInterval(Self.maximumAge)
             || (!arrivals.isEmpty && predictions(at: date).isEmpty)
+    }
+
+    func serviceRows(at date: Date, selectedServices: Set<String>) -> [BusWidgetServiceRow] {
+        let upcoming = predictions(at: date)
+        let matching = selectedServices.isEmpty ? upcoming : upcoming.filter {
+            selectedServices.contains($0.serviceNo)
+        }
+        let missing = selectedServices.subtracting(matching.map(\.serviceNo)).sorted {
+            $0.localizedStandardCompare($1) == .orderedAscending
+        }
+        return matching.map(BusWidgetServiceRow.init) + missing.map {
+            BusWidgetServiceRow(serviceNo: $0, estimatedArrival: nil)
+        }
+    }
+}
+
+struct BusWidgetServiceRow: Equatable, Identifiable, Sendable {
+    let serviceNo: String
+    let estimatedArrival: Date?
+
+    var id: String { serviceNo }
+
+    init(serviceNo: String, estimatedArrival: Date?) {
+        self.serviceNo = serviceNo
+        self.estimatedArrival = estimatedArrival
+    }
+
+    init(_ preview: BusStopArrivalPreview) {
+        self.init(serviceNo: preview.serviceNo, estimatedArrival: preview.estimatedArrival)
     }
 }
 

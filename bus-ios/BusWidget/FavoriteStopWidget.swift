@@ -21,13 +21,13 @@ struct FavoriteStopWidget: Widget {
 
 struct FavoriteStopEntry: TimelineEntry {
     enum Status {
-        case arrivals, noPredictions, expired, waiting, noFavorites, selectStop, removed, storageUnavailable
+        case arrivals, noPredictions, expired, waiting, noFavorites, selectStop, selectServices, removed, storageUnavailable
     }
 
     let date: Date
     let stop: BusStop?
     let status: Status
-    var predictions: [BusStopArrivalPreview] = []
+    var services: [BusWidgetServiceRow] = []
     var fetchedAt: Date?
     var failure: BusWidgetRefreshFailure?
     var isSample = false
@@ -80,6 +80,12 @@ struct FavoriteStopProvider: AppIntentTimelineProvider {
             return FavoriteStopEntry(date: now, stop: nil, status: .removed)
         }
 
+        let selected = configuration.services ?? []
+        let serviceNumbers = Set(selected.filter { $0.stopCode == code }.map(\.serviceNo))
+        if !selected.isEmpty && serviceNumbers.isEmpty {
+            return FavoriteStopEntry(date: now, stop: stop, status: .selectServices)
+        }
+
         let snapshot = data.snapshot(for: code)
         let attempt = data.attempt(for: code)
         let failure = attempt.flatMap { attempt in
@@ -88,15 +94,19 @@ struct FavoriteStopProvider: AppIntentTimelineProvider {
         guard let snapshot else {
             return FavoriteStopEntry(date: now, stop: stop, status: .waiting, failure: failure)
         }
-        let status: FavoriteStopEntry.Status = if snapshot.isExpired(at: now) {
+        let services = snapshot.serviceRows(at: now, selectedServices: serviceNumbers)
+        let expired = serviceNumbers.isEmpty
+            ? snapshot.isExpired(at: now)
+            : now >= snapshot.fetchedAt.addingTimeInterval(BusWidgetSnapshot.maximumAge)
+        let status: FavoriteStopEntry.Status = if expired {
             .expired
-        } else if snapshot.arrivals.isEmpty {
+        } else if services.isEmpty {
             .noPredictions
         } else {
             .arrivals
         }
         return FavoriteStopEntry(
-            date: now, stop: stop, status: status, predictions: snapshot.predictions(at: now),
+            date: now, stop: stop, status: status, services: services,
             fetchedAt: snapshot.fetchedAt, failure: failure
         )
     }
@@ -107,10 +117,10 @@ struct FavoriteStopProvider: AppIntentTimelineProvider {
             stopCode: "01012", roadName: "Victoria St", description: "Hotel Grand Pacific",
             latitude: 1.29685, longitude: 103.853
         )
-        let predictions = zip(["2", "12", "33", "130"], [3, 5, 7, 11]).map { service, minutes in
-            BusStopArrivalPreview(serviceNo: service, estimatedArrival: now.addingTimeInterval(Double(minutes) * 60))
+        let services = zip(["2", "12", "33", "130"], [3, 5, 7, 11]).map { service, minutes in
+            BusWidgetServiceRow(serviceNo: service, estimatedArrival: now.addingTimeInterval(Double(minutes) * 60))
         }
         return FavoriteStopEntry(date: now, stop: stop, status: .arrivals,
-                                 predictions: predictions, fetchedAt: now, isSample: true)
+                                 services: services, fetchedAt: now, isSample: true)
     }
 }
