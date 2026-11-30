@@ -59,22 +59,28 @@ struct FavoriteStopWidgetView: View {
 
     private var arrivals: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("Arriving in")
+            Text(entry.services.contains { $0.estimatedArrival != nil } ? "Arriving in" : "No estimates")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
 
             HStack(spacing: 4) {
-                ForEach(entry.predictions.prefix(family == .systemSmall ? 2 : 4)) { prediction in
+                ForEach(entry.services.prefix(family == .systemSmall ? 2 : 4)) { service in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(prediction.serviceNo)
+                        Text(service.serviceNo)
                             .font(.headline.monospacedDigit())
-                            .accessibilityLabel(Text("Bus \(prediction.serviceNo)"))
-                        Text(.currentDate, format: .timer(
-                            countingDownIn: entry.date..<prediction.estimatedArrival,
-                            showsHours: false,
-                            maxFieldCount: 1,
-                            maxPrecision: .seconds(60)
-                        ))
+                            .accessibilityLabel(Text("Bus \(service.serviceNo)"))
+                        Group {
+                            if let arrival = service.estimatedArrival {
+                                Text(.currentDate, format: .timer(
+                                    countingDownIn: entry.date..<arrival,
+                                    showsHours: false,
+                                    maxFieldCount: 1,
+                                    maxPrecision: .seconds(60)
+                                ))
+                            } else {
+                                Text("—").accessibilityLabel("No estimate")
+                            }
+                        }
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                     }
@@ -112,6 +118,7 @@ struct FavoriteStopWidgetView: View {
         case .waiting: return "Waiting for arrivals"
         case .noFavorites: return "Save a favourite stop in Bus App."
         case .selectStop: return "Edit this widget to choose a stop."
+        case .selectServices: return "Edit this widget to choose services for this stop."
         case .removed: return "Choose another favourite stop."
         case .storageUnavailable: return "Favourites unavailable"
         }
