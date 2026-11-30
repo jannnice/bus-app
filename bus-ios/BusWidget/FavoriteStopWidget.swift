@@ -27,7 +27,7 @@ struct FavoriteStopEntry: TimelineEntry {
     let date: Date
     let stop: BusStop?
     let status: Status
-    var services: [BusWidgetServiceRow] = []
+    var arrivals: [BusWidgetArrivalRow] = []
     var fetchedAt: Date?
     var failure: BusWidgetRefreshFailure?
     var isSample = false
@@ -94,19 +94,19 @@ struct FavoriteStopProvider: AppIntentTimelineProvider {
         guard let snapshot else {
             return FavoriteStopEntry(date: now, stop: stop, status: .waiting, failure: failure)
         }
-        let services = snapshot.serviceRows(at: now, selectedServices: serviceNumbers)
+        let arrivals = snapshot.arrivalRows(at: now, selectedServices: serviceNumbers)
         let expired = serviceNumbers.isEmpty
             ? snapshot.isExpired(at: now)
             : now >= snapshot.fetchedAt.addingTimeInterval(BusWidgetSnapshot.maximumAge)
         let status: FavoriteStopEntry.Status = if expired {
             .expired
-        } else if services.isEmpty {
+        } else if arrivals.isEmpty {
             .noPredictions
         } else {
             .arrivals
         }
         return FavoriteStopEntry(
-            date: now, stop: stop, status: status, services: services,
+            date: now, stop: stop, status: status, arrivals: arrivals,
             fetchedAt: snapshot.fetchedAt, failure: failure
         )
     }
@@ -117,10 +117,10 @@ struct FavoriteStopProvider: AppIntentTimelineProvider {
             stopCode: "01012", roadName: "Victoria St", description: "Hotel Grand Pacific",
             latitude: 1.29685, longitude: 103.853
         )
-        let services = zip(["2", "12", "33", "130"], [3, 5, 7, 11]).map { service, minutes in
-            BusWidgetServiceRow(serviceNo: service, estimatedArrival: now.addingTimeInterval(Double(minutes) * 60))
+        let arrivals = zip(["13", "13", "13", "107"], [2, 4, 6, 9]).map { service, minutes in
+            BusWidgetArrivalRow(serviceNo: service, estimatedArrival: now.addingTimeInterval(Double(minutes) * 60))
         }
         return FavoriteStopEntry(date: now, stop: stop, status: .arrivals,
-                                 services: services, fetchedAt: now, isSample: true)
+                                 arrivals: arrivals, fetchedAt: now, isSample: true)
     }
 }

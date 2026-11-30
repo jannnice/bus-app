@@ -58,21 +58,24 @@ struct FavoriteStopWidgetView: View {
     }
 
     private var arrivals: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(entry.services.contains { $0.estimatedArrival != nil } ? "Arriving in" : "No estimates")
+        let visible = entry.arrivals.prefix(family == .systemSmall ? 2 : 4)
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(visible.contains { $0.estimatedArrival != nil } ? "Arriving in" : "No estimates")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
 
             HStack(spacing: 4) {
-                ForEach(entry.services.prefix(family == .systemSmall ? 2 : 4)) { service in
+                // Each slot represents a bus, including buses with the same service and estimate.
+                ForEach(visible.indices, id: \.self) { index in
+                    let arrival = visible[index]
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(service.serviceNo)
+                        Text(arrival.serviceNo)
                             .font(.headline.monospacedDigit())
-                            .accessibilityLabel(Text("Bus \(service.serviceNo)"))
+                            .accessibilityLabel(Text("Bus \(arrival.serviceNo)"))
                         Group {
-                            if let arrival = service.estimatedArrival {
+                            if let estimate = arrival.estimatedArrival {
                                 Text(.currentDate, format: .timer(
-                                    countingDownIn: entry.date..<arrival,
+                                    countingDownIn: entry.date..<estimate,
                                     showsHours: false,
                                     maxFieldCount: 1,
                                     maxPrecision: .seconds(60)
