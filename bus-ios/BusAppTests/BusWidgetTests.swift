@@ -68,12 +68,41 @@ final class BusWidgetTests: XCTestCase {
         })
         let snapshot = BusWidgetSnapshot(response: response, fetchedAt: now)
 
-        XCTAssertEqual(snapshot.serviceRows(at: now, selectedServices: []).prefix(4).map(\.serviceNo),
+        XCTAssertEqual(snapshot.arrivalRows(at: now, selectedServices: []).prefix(4).map(\.serviceNo),
                        ["1", "2", "3", "4"])
-        let selected = snapshot.serviceRows(at: now, selectedServices: ["2", "4", "5", "6", "7", "107M"])
+        let selected = snapshot.arrivalRows(at: now, selectedServices: ["2", "4", "5", "6", "7", "107M"])
         XCTAssertEqual(selected.map(\.serviceNo), ["2", "4", "5", "6", "7", "107M"])
         XCTAssertNil(selected.last?.estimatedArrival)
-        XCTAssertEqual(snapshot.serviceRows(at: now, selectedServices: ["6", "7"]).map(\.serviceNo), ["6", "7"])
+        XCTAssertEqual(snapshot.arrivalRows(at: now, selectedServices: ["6", "7"]).map(\.serviceNo), ["6", "7"])
+    }
+
+    func testWidgetRanksIndividualBusesAndCanFillEverySlotWithOneService() {
+        let response = BusArrivalResponse(stopCode: stop.stopCode, services: [
+            makeService("13", arrivingIn: 480, 60, 180, 300),
+            makeService("107", arrivingIn: 120),
+            makeService("2", arrivingIn: 45)
+        ])
+        let snapshot = BusWidgetSnapshot(response: response, fetchedAt: now)
+
+        let selected = snapshot.arrivalRows(at: now, selectedServices: ["13"])
+        XCTAssertEqual(selected.prefix(2).map(\.serviceNo), ["13", "13"])
+        XCTAssertEqual(selected.prefix(4).map(\.serviceNo), ["13", "13", "13", "13"])
+        XCTAssertEqual(selected.compactMap(\.estimatedArrival), [60, 180, 300, 480].map(now.addingTimeInterval))
+        XCTAssertEqual(snapshot.arrivalRows(at: now, selectedServices: ["13", "107"]).prefix(4).map(\.serviceNo),
+                       ["13", "107", "13", "13"])
+    }
+
+    func testWidgetKeepsSeparateBusesWithTheSameEstimate() {
+        let response = BusArrivalResponse(stopCode: stop.stopCode, services: [
+            makeService("13", arrivingIn: 60, 60, 180),
+            makeService("15")
+        ])
+        let snapshot = BusWidgetSnapshot(response: response, fetchedAt: now)
+
+        let rows = snapshot.arrivalRows(at: now, selectedServices: ["13", "15"])
+        XCTAssertEqual(rows.map(\.serviceNo), ["13", "13", "13", "15"])
+        XCTAssertEqual(rows[0].estimatedArrival, rows[1].estimatedArrival)
+        XCTAssertNil(rows.last?.estimatedArrival)
     }
 
     func testServiceCatalogRemembersServicesFromBothProcessesWithoutPredictions() throws {
@@ -106,7 +135,7 @@ final class BusWidgetTests: XCTestCase {
         let snapshot = try JSONDecoder().decode(BusWidgetSnapshot.self, from: data)
 
         XCTAssertNil(snapshot.reportedServices)
-        XCTAssertEqual(snapshot.serviceRows(at: now, selectedServices: []).map(\.serviceNo), ["15"])
+        XCTAssertEqual(snapshot.arrivalRows(at: now, selectedServices: []).map(\.serviceNo), ["15"])
     }
 
     func testSavedServiceResolvesWithoutConsultingLiveArrivals() async throws {
@@ -143,13 +172,13 @@ final class BusWidgetTests: XCTestCase {
         XCTAssertEqual(data.attempt(for: stop.stopCode)?.failure, .offline)
     }
 
-    private func makeService(_ number: String, arrivingIn seconds: TimeInterval? = nil) -> BusServiceArrival {
+    private func makeService(_ number: String, arrivingIn seconds: TimeInterval...) -> BusServiceArrival {
         let arrivals = seconds.map { seconds in
-            [BusArrivalPrediction(originCode: stop.stopCode, destinationCode: stop.stopCode,
-                                  estimatedArrival: now.addingTimeInterval(seconds), monitored: true,
-                                  latitude: nil, longitude: nil, visitNumber: nil,
-                                  load: .unknown, wheelchairAccessible: false, type: .unknown)]
-        } ?? []
+            BusArrivalPrediction(originCode: stop.stopCode, destinationCode: stop.stopCode,
+                                 estimatedArrival: now.addingTimeInterval(seconds), monitored: true,
+                                 latitude: nil, longitude: nil, visitNumber: nil,
+                                 load: .unknown, wheelchairAccessible: false, type: .unknown)
+        }
         return BusServiceArrival(serviceNo: number, operator: "SBST", arrivals: arrivals)
     }
 }

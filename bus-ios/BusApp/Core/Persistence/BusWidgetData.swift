@@ -94,9 +94,17 @@ struct BusWidgetSnapshot: Codable, Equatable, Sendable {
 
     init(response: BusArrivalResponse, fetchedAt: Date) {
         self.fetchedAt = fetchedAt
-        arrivals = BusStopArrivalPreviewBuilder().previews(
-            from: response.services, limit: response.services.count, after: fetchedAt
-        )
+        arrivals = response.services.flatMap { service in
+            service.arrivals.compactMap { prediction -> BusStopArrivalPreview? in
+                guard let date = prediction.estimatedArrival, date > fetchedAt else { return nil }
+                return BusStopArrivalPreview(serviceNo: service.serviceNo, estimatedArrival: date)
+            }
+        }.sorted { first, second in
+            if first.estimatedArrival == second.estimatedArrival {
+                return first.serviceNo.localizedStandardCompare(second.serviceNo) == .orderedAscending
+            }
+            return first.estimatedArrival < second.estimatedArrival
+        }
         reportedServices = response.services.map(\.serviceNo)
     }
 
@@ -110,7 +118,7 @@ struct BusWidgetSnapshot: Codable, Equatable, Sendable {
             || (!arrivals.isEmpty && predictions(at: date).isEmpty)
     }
 
-    func serviceRows(at date: Date, selectedServices: Set<String>) -> [BusWidgetServiceRow] {
+    func arrivalRows(at date: Date, selectedServices: Set<String>) -> [BusWidgetArrivalRow] {
         let upcoming = predictions(at: date)
         let matching = selectedServices.isEmpty ? upcoming : upcoming.filter {
             selectedServices.contains($0.serviceNo)
@@ -118,17 +126,15 @@ struct BusWidgetSnapshot: Codable, Equatable, Sendable {
         let missing = selectedServices.subtracting(matching.map(\.serviceNo)).sorted {
             $0.localizedStandardCompare($1) == .orderedAscending
         }
-        return matching.map(BusWidgetServiceRow.init) + missing.map {
-            BusWidgetServiceRow(serviceNo: $0, estimatedArrival: nil)
+        return matching.map(BusWidgetArrivalRow.init) + missing.map {
+            BusWidgetArrivalRow(serviceNo: $0, estimatedArrival: nil)
         }
     }
 }
 
-struct BusWidgetServiceRow: Equatable, Identifiable, Sendable {
+struct BusWidgetArrivalRow: Equatable, Sendable {
     let serviceNo: String
     let estimatedArrival: Date?
-
-    var id: String { serviceNo }
 
     init(serviceNo: String, estimatedArrival: Date?) {
         self.serviceNo = serviceNo
